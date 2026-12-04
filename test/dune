@@ -33,8 +33,9 @@
   unidecode_test
   book_test
   form_nonce_test
-  p_auth_test)
- (libraries alcotest geneweb geneweb.geo geneweb.oidc fmt unix yojson))
+  p_auth_test
+  stats_growth_test)
+ (libraries alcotest geneweb geneweb.geo geneweb.stats geneweb.oidc fmt unix yojson))
 
 (test
  (package geneweb)
