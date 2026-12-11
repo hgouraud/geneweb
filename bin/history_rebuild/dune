@@ -1,0 +1,4 @@
+
+(executable
+ (name history_rebuild)
+ (libraries str geneweb gwexport_lib gwu_lib unix))
