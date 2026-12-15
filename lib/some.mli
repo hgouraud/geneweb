@@ -66,16 +66,19 @@ val specify :
   Geneweb_db.Driver.person list ->
   Geneweb_db.Driver.person list ->
   Geneweb_db.Driver.person list ->
+  (Geneweb_db.Driver.person * Geneweb_db.Driver.title list) list ->
   unit
-(** [specify conf base alias_cache query pl1 pl2 pl3] renders the "please
+(** [specify conf base alias_cache query pl1 pl2 pl3 ptl4] renders the "please
     specify" page when a search returns multiple matching persons.
     - [pl1] contains direct or alias matches on the first name.
     - [pl2] contains additional surname-only matches.
-    - [pl3] contains persons matched via their spouse's name. Each pile is
-      sorted (by birth date by default, by first name when [sort_fn=on] is in
-      [conf.env]) and rendered as a separate section. Persons that matched via
-      an alias display the matched alias next to their name when [alias_cache]
-      has been populated upstream. *)
+    - [pl3] contains persons matched via their spouse's name.
+    - [ptl4] contains persons matched via the place of a title, their own or
+      their father's, with their own titles that match. Each pile is sorted (by
+      birth date by default, by first name when [sort_fn=on] is in [conf.env])
+      and rendered as a separate section. Persons that matched via an alias
+      display the matched alias next to their name when [alias_cache] has been
+      populated upstream. *)
 
 val search_surname_print :
   Config.config ->
