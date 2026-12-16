@@ -172,6 +172,12 @@ let print_message conf base resolve a =
     out (age_text conf n);
     out ")"
   in
+  (* whose event it is: the subject of the anomaly, which the edit link opens *)
+  let event_owner owner =
+    out (tr conf ":");
+    out " ";
+    out owner
+  in
   let label_and key subject =
     out (ctr conf key);
     out (tr conf ":");
@@ -226,16 +232,18 @@ let print_message conf base resolve a =
         (fmt "%t's %s before his/her %s")
         (fun _ -> who p)
         (fevent conf base e1) (fevent conf base e2)
-  | FWitnessEventAfterDeath (p, e, _) ->
+  | FWitnessEventAfterDeath (p, e, c) ->
       Output.printf conf
         (fmt "%t witnessed the %s after his/her death")
         (fun _ -> who p)
-        (fevent conf base e)
-  | FWitnessEventBeforeBirth (p, e, _) ->
+        (fevent conf base e);
+      event_owner (who c.father ^ " &amp; " ^ who c.mother)
+  | FWitnessEventBeforeBirth (p, e, c) ->
       Output.printf conf
         (fmt "%t witnessed the %s before his/her birth")
         (fun _ -> who p)
-        (fevent conf base e)
+        (fevent conf base e);
+      event_owner (who c.father ^ " &amp; " ^ who c.mother)
   | IncoherentAncestorDate (anc, p) ->
       Output.printf conf
         (fmt "%t has a younger ancestor %t")
@@ -280,16 +288,18 @@ let print_message conf base resolve a =
       Output.printf conf
         (fmt "%s has unions with several persons named %s")
         (who curr) (who hom)
-  | PWitnessEventAfterDeath (p, e, _) ->
+  | PWitnessEventAfterDeath (p, e, owner) ->
       Output.printf conf
         (fmt "%t witnessed the %s after his/her death")
         (fun _ -> who p)
-        (pevent conf base e)
-  | PWitnessEventBeforeBirth (p, e, _) ->
+        (pevent conf base e);
+      event_owner (who owner)
+  | PWitnessEventBeforeBirth (p, e, owner) ->
       Output.printf conf
         (fmt "%t witnessed the %s before his/her birth")
         (fun _ -> who p)
-        (pevent conf base e)
+        (pevent conf base e);
+      event_owner (who owner)
   | TitleDatesError (p, title) ->
       Output.printf conf
         (fmt "%t has incorrect title dates: %t")

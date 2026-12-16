@@ -112,8 +112,10 @@ val age : t -> int option
 type subject = Person of person | Couple of couple
 
 val subjects : t -> subject list
-(** Main subjects, first one first. Related persons (a child, a witnessed
-    person's relative) are not subjects. *)
+(** Main subjects, first one first. Related persons (a child) are not subjects.
+    For a witness born after or dead before the event, the subject is the owner
+    of the event (person or couple), not the witness: the wizard who entered the
+    event is the one responsible. *)
 
 val persons : t -> person list
 (** Every person the anomaly names, subjects first. *)
@@ -192,11 +194,13 @@ val make :
   report
 (** [make ~base ~bpath ~producer anomalies] dates the report and gathers, for
     each subject, the signers in its sources and its first and last line in
-    [<bpath>/history] (read once, whole). [~verbose:true] shows a progress bar
-    on stderr while reading the history (no-op when stderr is not a terminal).
-    [~signatures:false] skips scanning the sources for [[w:ident]] signatures
-    (no per-subject key resolution): much faster, but the report then carries no
-    signers, so responsibility falls back to the history. *)
+    [<bpath>/history] (read once, whole). For a witness anomaly, the signers in
+    the source of the event, when there are any, replace those of its owner.
+    [~verbose:true] shows a progress bar on stderr while reading the history
+    (no-op when stderr is not a terminal). [~signatures:false] skips scanning
+    the sources for [[w:ident]] signatures (no per-subject key resolution): much
+    faster, but the report then carries no signers, so responsibility falls back
+    to the history. *)
 
 val write :
   ?verbose:bool ->
@@ -242,8 +246,9 @@ type responsible = {
 
 val responsible : rule -> item -> responsible
 (** The wizard most likely responsible for an anomaly: the first or last signer
-    of its subjects' sources; failing a signature, the first or last wizard in
-    their history; [Unknown] when neither names anyone. *)
+    of its subjects' sources (of the event itself for a witness anomaly, see
+    {!make}); failing a signature, the first or last wizard in their history;
+    [Unknown] when neither names anyone. *)
 
 val file : string -> string
 (** [file config_dir] is the report path in the base config directory

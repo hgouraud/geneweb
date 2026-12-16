@@ -585,6 +585,22 @@ let print_witnessed_event conf who name at ~legacy ~with_form =
   | Some at -> Output.printf conf (fcapitale (ftransl conf with_form)) who at
   | None -> Output.printf conf (fcapitale (ftransl conf legacy)) who name
 
+(* Whose event a witness warning is about: shown as a link, since the page may
+   be the one of the witness. *)
+let print_event_owner conf base owners =
+  Output.print_sstring conf (transl conf ":");
+  Output.print_sstring conf " ";
+  Output.print_sstring conf
+    (String.concat " &amp; " (List.map (someone_ref_text conf base) owners))
+
+let print_family_event_owner conf base ifam =
+  let fam = Driver.foi base ifam in
+  print_event_owner conf base
+    [
+      Driver.poi base (Driver.get_father fam);
+      Driver.poi base (Driver.get_mother fam);
+    ]
+
 let print_warning conf base = function
   | BigAgeBetweenSpouses (p1, p2, a) ->
       Output.printf conf
@@ -763,20 +779,22 @@ let print_warning conf base = function
         (fun _ -> (someone_strong base p :> string))
         (Util.string_of_fevent_name conf base e1.efam_name :> string)
         (Util.string_of_fevent_name conf base e2.efam_name :> string)
-  | FWitnessEventAfterDeath (p, e, _) ->
+  | FWitnessEventAfterDeath (p, e, ifam) ->
       print_witnessed_event conf
         (fun _ -> (someone_strong_n_short_dates conf base p :> string))
         (Util.string_of_fevent_name conf base e.efam_name :> string)
         (EventForm.fevent conf EventForm.At e.efam_name)
         ~legacy:"%t witnessed the %s after his/her death"
-        ~with_form:"%t witnessed %s after his/her death"
-  | FWitnessEventBeforeBirth (p, e, _) ->
+        ~with_form:"%t witnessed %s after his/her death";
+      print_family_event_owner conf base ifam
+  | FWitnessEventBeforeBirth (p, e, ifam) ->
       print_witnessed_event conf
         (fun _ -> (someone_strong_n_short_dates conf base p :> string))
         (Util.string_of_fevent_name conf base e.efam_name :> string)
         (EventForm.fevent conf EventForm.At e.efam_name)
         ~legacy:"%t witnessed the %s before his/her birth"
-        ~with_form:"%t witnessed %s before his/her birth"
+        ~with_form:"%t witnessed %s before his/her birth";
+      print_family_event_owner conf base ifam
   | IncoherentSex (p, _, _) ->
       Output.printf conf
         (fcapitale
@@ -846,20 +864,22 @@ let print_warning conf base = function
         (fun _ -> (someone_strong base p :> string))
         (Util.string_of_pevent_name conf base e1.epers_name :> string)
         (Util.string_of_pevent_name conf base e2.epers_name :> string)
-  | PWitnessEventAfterDeath (p, e, _origin) ->
+  | PWitnessEventAfterDeath (p, e, origin) ->
       print_witnessed_event conf
         (fun _ -> (someone_strong_n_short_dates conf base p :> string))
         (Util.string_of_pevent_name conf base e.epers_name :> string)
         (EventForm.pevent conf EventForm.At e.epers_name)
         ~legacy:"%t witnessed the %s after his/her death"
-        ~with_form:"%t witnessed %s after his/her death"
-  | PWitnessEventBeforeBirth (p, e, _origin) ->
+        ~with_form:"%t witnessed %s after his/her death";
+      print_event_owner conf base [ origin ]
+  | PWitnessEventBeforeBirth (p, e, origin) ->
       print_witnessed_event conf
         (fun _ -> (someone_strong_n_short_dates conf base p :> string))
         (Util.string_of_pevent_name conf base e.epers_name :> string)
         (EventForm.pevent conf EventForm.At e.epers_name)
         ~legacy:"%t witnessed the %s before his/her birth"
-        ~with_form:"%t witnessed %s before his/her birth"
+        ~with_form:"%t witnessed %s before his/her birth";
+      print_event_owner conf base [ origin ]
   | TitleDatesError (p, t) ->
       Output.printf conf
         (fcapitale (ftransl conf "%t has incorrect title dates: %t"))

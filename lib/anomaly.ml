@@ -213,6 +213,12 @@ let subjects a =
   | PossibleDuplicateFam c
   | PossibleDuplicateFamHomonymous (c, _) ->
       [ Couple c ]
+  (* a witness is entered with the event: its owner is to be corrected *)
+  | FWitnessEventAfterDeath (_, _, c) | FWitnessEventBeforeBirth (_, _, c) ->
+      [ Couple c ]
+  | PWitnessEventAfterDeath (_, _, owner)
+  | PWitnessEventBeforeBirth (_, _, owner) ->
+      [ Person owner ]
   | DeadTooEarlyToBeFather (_, child) | MotherDeadBeforeChildBirth (_, child) ->
       [ Person child ]
   | IncoherentAncestorDate (_, p) -> [ Person p ]
@@ -221,8 +227,6 @@ let subjects a =
   | ChangedOrderOfPersonEvents p
   | DeadOld (p, _)
   | FEventOrder (p, _, _)
-  | FWitnessEventAfterDeath (p, _, _)
-  | FWitnessEventBeforeBirth (p, _, _)
   | IncoherentSex p
   | MarriageDateAfterDeath p
   | MarriageDateBeforeBirth p
@@ -231,8 +235,6 @@ let subjects a =
   | ParentTooOld (p, _, _)
   | ParentTooYoung (p, _, _)
   | PEventOrder (p, _, _)
-  | PWitnessEventAfterDeath (p, _, _)
-  | PWitnessEventBeforeBirth (p, _, _)
   | TitleDatesError (p, _)
   | UndefinedSex p
   | YoungForMarriage (p, _, _) ->
@@ -244,13 +246,13 @@ let persons a =
   | BigAgeBetweenSpouses (p1, p2, _)
   | DeadTooEarlyToBeFather (p1, p2)
   | IncoherentAncestorDate (p1, p2)
-  | MotherDeadBeforeChildBirth (p1, p2) ->
+  | MotherDeadBeforeChildBirth (p1, p2)
+  | PWitnessEventAfterDeath (p1, _, p2)
+  | PWitnessEventBeforeBirth (p1, _, p2) ->
       [ p2; p1 ]
   | ParentBornAfterChild (p1, p2)
   | ParentTooOld (p1, _, p2)
-  | ParentTooYoung (p1, _, p2)
-  | PWitnessEventAfterDeath (p1, _, p2)
-  | PWitnessEventBeforeBirth (p1, _, p2) ->
+  | ParentTooYoung (p1, _, p2) ->
       [ p1; p2 ]
   | ChangedOrderOfChildren c
   | ChangedOrderOfFamilyEvents c
@@ -261,11 +263,9 @@ let persons a =
   | DistantChildren (c, p1, p2) ->
       c.father :: c.mother :: [ p1; p2 ]
   | PossibleDuplicateFamHomonymous (c, p) -> c.father :: c.mother :: [ p ]
-  | FWitnessEventAfterDeath (p, _, c)
-  | FWitnessEventBeforeBirth (p, _, c)
-  | OldForMarriage (p, _, c)
-  | YoungForMarriage (p, _, c) ->
-      p :: of_couple c
+  | FWitnessEventAfterDeath (p, _, c) | FWitnessEventBeforeBirth (p, _, c) ->
+      c.father :: c.mother :: [ p ]
+  | OldForMarriage (p, _, c) | YoungForMarriage (p, _, c) -> p :: of_couple c
   | BirthAfterDeath p
   | ChangedOrderOfMarriages p
   | ChangedOrderOfPersonEvents p
@@ -496,6 +496,18 @@ let family_sources base fam =
        (fun (e : Driver.fam_event) -> s e.efam_src)
        (Driver.get_fevents fam)
 
+(* the unions of two persons *)
+let unions base f m =
+  let ip_m = Driver.get_iper m in
+  Driver.get_family f |> Array.to_list
+  |> List.filter_map (fun ifam ->
+      let fam = Driver.foi base ifam in
+      if
+        Driver.Iper.equal (Driver.get_mother fam) ip_m
+        || Driver.Iper.equal (Driver.get_father fam) ip_m
+      then Some fam
+      else None)
+
 let signatures_of_text = signatures_in
 
 let signers_of sources =
@@ -641,15 +653,7 @@ let make ?(verbose = false) ?(signatures = true) ~base ~bpath ~producer
                 else
                   match (resolve c.father, resolve c.mother) with
                   | Some f, Some m ->
-                      let ip_m = Driver.get_iper m in
-                      Driver.get_family f |> Array.to_list
-                      |> List.filter_map (fun ifam ->
-                          let fam = Driver.foi base ifam in
-                          if
-                            Driver.Iper.equal (Driver.get_mother fam) ip_m
-                            || Driver.Iper.equal (Driver.get_father fam) ip_m
-                          then Some fam
-                          else None)
+                      unions base f m
                       |> List.concat_map (family_sources base)
                       |> signers_of
                       |> fun family_signers ->
@@ -665,6 +669,47 @@ let make ?(verbose = false) ?(signatures = true) ~base ~bpath ~producer
         in
         Hashtbl.add cache s w;
         w
+  in
+  (* For a witness anomaly, the signers of the event itself: they entered it,
+     while the owner's other sources may be signed by somebody else. An event is
+     found by its name and its witness, since a person can have several events
+     of the same name. *)
+  let event_signers a =
+    let witnessed w witnesses =
+      let iw = Driver.get_iper w in
+      Array.exists (fun (ip, _, _) -> Driver.Iper.equal ip iw) witnesses
+    in
+    match a with
+    | PWitnessEventAfterDeath (w, name, owner)
+    | PWitnessEventBeforeBirth (w, name, owner) -> (
+        match (resolve w, resolve owner) with
+        | Some w, Some o ->
+            Driver.get_pevents o
+            |> List.filter_map (fun (e : Driver.pers_event) ->
+                if witnessed w e.epers_witnesses && pevent_of base e = name then
+                  Some (Driver.sou base e.epers_src)
+                else None)
+            |> signers_of
+        | Some _, None | None, Some _ | None, None -> [])
+    | FWitnessEventAfterDeath (w, name, c)
+    | FWitnessEventBeforeBirth (w, name, c) -> (
+        match (resolve w, resolve c.father, resolve c.mother) with
+        | Some w, Some f, Some m ->
+            unions base f m
+            |> List.concat_map Driver.get_fevents
+            |> List.filter_map (fun (e : Driver.fam_event) ->
+                if witnessed w e.efam_witnesses && fevent_of base e = name then
+                  Some (Driver.sou base e.efam_src)
+                else None)
+            |> signers_of
+        | None, _, _ | _, None, _ | _, _, None -> [])
+    | _ -> []
+  in
+  let who_of_anomaly a =
+    let who = List.map who_of_subject (subjects a) in
+    match if signatures then event_signers a else [] with
+    | [] -> who
+    | signers -> List.map (fun w -> { w with signers }) who
   in
   (* Resolving each anomaly's subjects (person lookup + signature scan) is the
      heavy phase after the check and the history read; show a progress bar. *)
@@ -682,7 +727,7 @@ let make ?(verbose = false) ?(signatures = true) ~base ~bpath ~producer
            if pct <> !last then (
              ProgrBar.run pct 100;
              last := pct));
-        { anomaly = a; who = List.map who_of_subject (subjects a) })
+        { anomaly = a; who = who_of_anomaly a })
       anomalies
   in
   if bar then ProgrBar.finish ();

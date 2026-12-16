@@ -151,6 +151,24 @@ let test_responsible () =
   check "nobody" ("?", false)
     (by Last_signer { signers = []; first = None; last = None })
 
+(* a witness anomaly is about the owner of the event, not about the witness *)
+let test_witness_subjects () =
+  let check name expected a =
+    Alcotest.(check bool) name true (subjects a = [ expected ]);
+    Alcotest.(check bool)
+      (name ^ ": the witness is still named")
+      true
+      (List.mem paul (persons a))
+  in
+  check "person event, after death" (Person jean)
+    (PWitnessEventAfterDeath (paul, Def.Epers_Baptism, jean));
+  check "person event, before birth" (Person jean)
+    (PWitnessEventBeforeBirth (paul, Def.Epers_Baptism, jean));
+  check "family event, after death" (Couple cpl)
+    (FWitnessEventAfterDeath (paul, Def.Efam_Marriage, cpl));
+  check "family event, before birth" (Couple cpl)
+    (FWitnessEventBeforeBirth (paul, Def.Efam_Marriage, cpl))
+
 let test_identity () =
   Alcotest.(check bool)
     "age left out" true
@@ -219,6 +237,7 @@ let v =
         Alcotest.test_case "json roundtrip" `Quick test_json_roundtrip;
         Alcotest.test_case "signatures" `Quick test_signatures;
         Alcotest.test_case "responsible" `Quick test_responsible;
+        Alcotest.test_case "witness subjects" `Quick test_witness_subjects;
         Alcotest.test_case "identity" `Quick test_identity;
         Alcotest.test_case "whitelist" `Quick test_whitelist;
       ] );
