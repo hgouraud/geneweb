@@ -131,6 +131,11 @@ The changes that may need a new setting are listed in
   ending the worker, or `gwd` itself with `--n-workers 0`.
 
 ## Gwd
+- A page of a base with many online changes is faster: each worker keeps
+  the file `patches` in memory, and reads it again only when it changes
+  (Unix only).
+- A page asked for while an edit was being saved could show the base
+  without any of its online changes.
 - `max_anc_level`, `max_desc_level`, `max_anc_tree` and `max_desc_tree`
   bound the generations every tool shows, also when `v=` asks more (the
   tables, lists and trees of the descendants read the descendants beyond

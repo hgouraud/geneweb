@@ -9,6 +9,7 @@
   event_align_test
   french_divisions_test
   base_index_test
+  patches_test
   place_rename_test
   source_test
   occu_test

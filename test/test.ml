@@ -26,6 +26,7 @@ let () =
          Occu_test.v;
          Oidc_test.v;
          P_auth_test.v;
+         Patches_test.v;
          Place_rename_test.v;
          Place_test.v;
          Sosa_test.v;

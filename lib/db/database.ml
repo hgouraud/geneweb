@@ -861,10 +861,13 @@ let make_immut_record_access ~read_only ic ic_acc shift array_pos len name
   in
   r
 
-let make_record_access immut_record (plenr, patches) (_, pending) len =
+(* [copy]: the patches are kept for the next requests (see [read_patches]), and
+   some callers sort in place the array of a record they have read. *)
+let make_record_access ?(copy = Fun.id) immut_record (plenr, patches)
+    (_, pending) len =
   let get_nopending i =
     match Hashtbl.find patches i with
-    | v -> v
+    | v -> copy v
     | exception Not_found -> immut_record.im_get i
   in
   let get i =
@@ -970,6 +973,30 @@ let input_patches ~witness_notes bpath =
     | _ -> Error (Printf.sprintf "%s: corrupted file" fname)
   else Ok (empty_patch_ht ())
 
+(* The patches of each base as read by the last request of this process, with
+   the version of their file: a worker of gwd does not read again those of a
+   large base while they do not change. *)
+let patches_read : (string, BaseIndex.stamp * patches_ht) Hashtbl.t =
+  Hashtbl.create 1
+
+(* To be called before any change of the patches: those in memory would not be
+   the ones of the file any more. The next request reads them again. *)
+let forget_patches bpath = Hashtbl.remove patches_read bpath
+
+(* [stamp] is taken before the file is read: if it is replaced meanwhile, the
+   next request sees another version and reads it again. *)
+let read_patches ~witness_notes ~stamp bpath =
+  match (stamp, Hashtbl.find_opt patches_read bpath) with
+  | Some stamp, Some (stamp', patches) when stamp = stamp' -> Ok patches
+  | _, (Some _ | None) ->
+      forget_patches bpath;
+      let patches = input_patches ~witness_notes bpath in
+      (match (stamp, patches) with
+      | Some stamp, Ok patches ->
+          Hashtbl.replace patches_read bpath (stamp, patches)
+      | None, Ok _ | (Some _ | None), Error _ -> ());
+      patches
+
 type base_format_status = Current | Older of string | Unreadable of string
 
 let base_format_status_of_dir bpath =
@@ -1059,7 +1086,7 @@ let with_database ?(read_only = false) ?(with_patches = true) bpath k =
         BaseIndex.stamp (bpath // "patches") = patches_stamp)
   in
   let patches =
-    if with_patches then input_patches ~witness_notes bpath
+    if with_patches then read_patches ~witness_notes ~stamp:patches_stamp bpath
     else Ok (empty_patch_ht ())
   in
   let pending : patches_ht = empty_patch_ht () in
@@ -1238,7 +1265,9 @@ let with_database ?(read_only = false) ?(with_patches = true) bpath k =
     make_record_access im_ascends patches.h_ascend pending.h_ascend persons_len
   in
   let unions =
-    make_record_access im_unions patches.h_union pending.h_union persons_len
+    make_record_access
+      ~copy:(fun (u : union) -> { family = Array.copy u.family })
+      im_unions patches.h_union pending.h_union persons_len
   in
   let families =
     make_record_access im_families patches.h_family pending.h_family
@@ -1248,8 +1277,9 @@ let with_database ?(read_only = false) ?(with_patches = true) bpath k =
     make_record_access im_couples patches.h_couple pending.h_couple families_len
   in
   let descends =
-    make_record_access im_descends patches.h_descend pending.h_descend
-      families_len
+    make_record_access
+      ~copy:(fun (d : descend) -> { children = Array.copy d.children })
+      im_descends patches.h_descend pending.h_descend families_len
   in
   let strings =
     make_record_access im_strings patches.h_string pending.h_string strings_len
@@ -1291,6 +1321,7 @@ let with_database ?(read_only = false) ?(with_patches = true) bpath k =
               with _ -> if not (is_empty_name p) then acc + 1 else acc)
             (snd pending.h_person) (nbp_read ())
       in
+      forget_patches bpath;
       let aux (n, ht) (n', ht') =
         n := !n';
         Hashtbl.iter (Hashtbl.replace ht) ht';
@@ -1361,18 +1392,23 @@ let with_database ?(read_only = false) ?(with_patches = true) bpath k =
     let equal = String.equal
     let string_of_id = strings.get
   end) in
+  (* Loaded at the first search of a string, which comes before any change of
+     the strings: it goes through all those of the patches, for nothing in most
+     requests. *)
   let inv_idx =
-    I.load version ~inx:(bpath // "strings.inx")
-      [ snd patches.h_string; snd pending.h_string ]
+    lazy
+      (I.load version ~inx:(bpath // "strings.inx")
+         [ snd patches.h_string; snd pending.h_string ])
   in
+  let find_id s = I.find (Lazy.force inv_idx) s in
   let insert_string s =
-    try I.find inv_idx s
+    try find_id s
     with Not_found ->
       let i = strings.len in
       strings.len <- strings.len + 1;
       fst pending.h_string := strings.len;
       Hashtbl.add (snd pending.h_string) i s;
-      I.insert inv_idx s i;
+      I.insert (Lazy.force inv_idx) s i;
       i
   in
   (* Rewrite the string of [old_s]'s id in place, so every record pointing to
@@ -1381,22 +1417,23 @@ let with_database ?(read_only = false) ?(with_patches = true) bpath k =
      would raise [Conflict] when the patches are reloaded), so the caller has
      to move the references itself. *)
   let replace_string old_s new_s =
-    match I.find inv_idx new_s with
+    match find_id new_s with
     | j -> j
     | exception Not_found -> (
-        match I.find inv_idx old_s with
+        match find_id old_s with
         | i ->
-            I.remove inv_idx old_s;
+            I.remove (Lazy.force inv_idx) old_s;
             Hashtbl.replace (snd pending.h_string) i new_s;
             fst pending.h_string := max !(fst pending.h_string) strings.len;
-            I.insert inv_idx new_s i;
+            I.insert (Lazy.force inv_idx) new_s i;
             i
         | exception Not_found -> insert_string new_s)
   in
-  let find_string s = try Some (I.find inv_idx s) with Not_found -> None in
+  let find_string s = try Some (find_id s) with Not_found -> None in
   let patch_name s ip =
     (* FIXME: pending patches? *)
     let i = Dutil.name_index s in
+    forget_patches bpath;
     try
       let ipl = Hashtbl.find patches.h_name i in
       if List.mem ip ipl then ()
