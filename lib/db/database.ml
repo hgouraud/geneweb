@@ -16,9 +16,14 @@ type descend = dsk_descend
 
 let ( // ) = Filename.concat
 
+(* [dst] always exists: a request reading the base without the lock would take
+   missing patches for a base without online changes. Hence a link for the
+   backup, and a move only where the file system has no links. *)
 let move_with_backup src dst =
-  Mutil.rm (dst ^ "~");
-  Mutil.mv dst (dst ^ "~");
+  let backup = dst ^ "~" in
+  Mutil.rm backup;
+  (if Sys.file_exists dst then
+     try Unix.link dst backup with Unix.Unix_error _ -> Mutil.mv dst backup);
   Mutil.mv src dst
 
 (*
