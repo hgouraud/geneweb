@@ -44,16 +44,24 @@ let skip_possible_remaining_chars fd =
     *)
   with Unix.Unix_error (Unix.(ECONNRESET | ECONNABORTED), _, _) -> ()
 
+(* The channel is closed even if the client is gone: [flush] then fails with
+   ECONNRESET and [shutdown] with ENOTCONN, and a worker, which serves many
+   requests, would lose a file descriptor each time. SIGPIPE is ignored
+   meanwhile, as closing the channel tries to flush it again. *)
 let close_connection () =
   if not !connection_closed then (
+    connection_closed := true;
+    let sigpipe =
+      if Sys.unix then Some (Sys.signal Sys.sigpipe Sys.Signal_ignore) else None
+    in
     (try
        wflush ();
        Unix.shutdown !wserver_sock Unix.SHUTDOWN_SEND;
-       skip_possible_remaining_chars !wserver_sock;
-       close_out !wserver_oc
+       skip_possible_remaining_chars !wserver_sock
      with _ -> ());
-    (* Closing the channel flushes the data and closes the underlying file descriptor *)
-    connection_closed := true)
+    (* Closing the channel closes the underlying file descriptor *)
+    close_out_noerr !wserver_oc;
+    Option.iter (Sys.set_signal Sys.sigpipe) sigpipe)
 
 let printnl () = output_string !wserver_oc "\013\010"
 
